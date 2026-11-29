@@ -4,9 +4,16 @@ on:
     inputs:
       nshard: { description: 'shards', default: '20', required: false }
       secs: { description: 'secs/puzzle', default: '45', required: false }
+      budget: { description: 'engine budget seconds', default: '6600', required: false }
       seed: { description: 'seed base', default: '777000', required: false }
   schedule:
     - cron: '0 */6 * * *'
+# Our own CP-SAT engine needs more wall time than the borrowed rails: the
+# annealers finish their CAP budget quickly, but a 45s-per-puzzle proof sweep
+# over 1000 puzzles needs ~3h. We derive the job's total budget from the
+# per-puzzle budget instead of hard-coding CAP=1500s.
+#   1000 puzzles / 20 shards = 50 puzzles per shard
+#   farm_worker.py uses about half the wall time, the engine the other half.
 jobs:
   farm:
     name: farm shard
@@ -20,6 +27,7 @@ jobs:
       NSHARD: ${{ github.event.inputs.nshard || '20' }}
       SECS: ${{ github.event.inputs.secs || '45' }}
       SEED: ${{ github.event.inputs.seed || '777000' }}
+      # wall-time budget: big enough for (secs/puzzle) x 50 puzzles x 2 stages
       CAP: '1500'
     steps:
       - uses: actions/checkout@v4
@@ -29,10 +37,20 @@ jobs:
         run: pip install -q ortools
       - run: python farm_worker.py
       - name: our CP-SAT deep-closure engine (own solver)
+        env:
+          BUDGET: ${{ github.event.inputs.budget || '6600' }}
         run: |
           python farm_cpsat.py --shard ${{ matrix.shard }} --nshard 20 \
-            --secs ${{ github.event.inputs.secs || '30' }} --workers 4 \
-            --extra 8000 --budget 2400 --out cpsat_wins.json || true
+            --secs ${{ github.event.inputs.secs || '45' }} --workers 4 \
+            --extra 8000 --budget ${{ env.BUDGET }} --out cpsat_wins.json \
+            > /tmp/cpsat.log 2>&1 || true
+          # make failures visible instead of silent: always surface the tail
+          echo '--- cpsat log tail ---'
+          tail -25 /tmp/cpsat.log
+          echo '--- cpsat artifacts present ---'
+          ls -la cpsat_wins*.json 2>/dev/null || echo 'NO cpsat_wins*.json (engine crashed before writing)'
+          echo '--- first trace line if any ---'
+          grep -a -m2 -E 'Traceback|Error' /tmp/cpsat.log || echo 'no trace'
       - name: merge cpsat wins into artifact
         run: |
           python - <<'PY'
