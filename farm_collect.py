@@ -4,6 +4,14 @@ import json, glob, os
 
 os.makedirs("farm_out", exist_ok=True)
 
+# --- diagnostics: what did the download step actually put on disk? ----------
+print("CWD", os.getcwd())
+for root, dirs, files in os.walk("."):
+    depth = root.count(os.sep)
+    if depth > 2 or root.startswith("./.git"):
+        continue
+    print("DIR", root, "files:", sorted(files)[:20])
+
 wins = {}
 for d in sorted(glob.glob("all-wins*")):
     p = os.path.join(d, "wins.json")
@@ -17,11 +25,15 @@ print("total winning puzzles:", len(wins))
 
 # merge per-puzzle optimality certificates from our CP-SAT engine
 certs = {}
-for f in glob.glob("all-wins*/certs.json") + glob.glob("all-wins*/*/certs.json"):
+found = sorted(glob.glob("all-wins*/certs.json") + glob.glob("all-wins*/*/certs.json"))
+print("certs candidates:", found)
+for f in found:
     try:
-        certs.update(json.load(open(f)))
-    except Exception:
-        pass
+        data = json.load(open(f))
+        print("  certs file", f, "->", len(data) if isinstance(data, dict) else type(data))
+        certs.update(data)
+    except Exception as e:
+        print("  certs file", f, "FAILED:", type(e).__name__, str(e)[:100])
 json.dump(certs, open("farm_out/certs.json", "w"), indent=1)
 nproven = sum(1 for c in certs.values() if isinstance(c, dict) and c.get("proven_optimal"))
 print(f"certificates: {len(certs)} puzzles, {nproven} PROVEN-OPTIMAL")
