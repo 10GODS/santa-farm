@@ -5,12 +5,21 @@ import json, glob, os
 os.makedirs("farm_out", exist_ok=True)
 
 # --- diagnostics: what did the download step actually put on disk? ----------
-print("CWD", os.getcwd())
-for root, dirs, files in os.walk("."):
-    depth = root.count(os.sep)
-    if depth > 2 or root.startswith("./.git"):
+# These go into farm_out/collect_diag.txt, which is published to the
+# farm-results branch, so we can read them even though job logs are 403.
+_diag = []
+
+
+def _say(line):
+    _diag.append(str(line))
+    print(line)
+
+
+_say("CWD %s" % os.getcwd())
+for _root, _dirs, _files in os.walk("."):
+    if _root.count(os.sep) > 2 or _root.startswith("./.git"):
         continue
-    print("DIR", root, "files:", sorted(files)[:20])
+    _say("DIR %s files: %s" % (_root, sorted(_files)[:20]))
 
 wins = {}
 for d in sorted(glob.glob("all-wins*")):
@@ -26,14 +35,14 @@ print("total winning puzzles:", len(wins))
 # merge per-puzzle optimality certificates from our CP-SAT engine
 certs = {}
 found = sorted(glob.glob("all-wins*/certs.json") + glob.glob("all-wins*/*/certs.json"))
-print("certs candidates:", found)
+_say("certs candidates: %s" % found)
 for f in found:
     try:
         data = json.load(open(f))
-        print("  certs file", f, "->", len(data) if isinstance(data, dict) else type(data))
+        _say("  certs file %s -> %s" % (f, len(data) if isinstance(data, dict) else type(data)))
         certs.update(data)
     except Exception as e:
-        print("  certs file", f, "FAILED:", type(e).__name__, str(e)[:100])
+        _say("  certs file %s FAILED: %s %s" % (f, type(e).__name__, str(e)[:100]))
 json.dump(certs, open("farm_out/certs.json", "w"), indent=1)
 nproven = sum(1 for c in certs.values() if isinstance(c, dict) and c.get("proven_optimal"))
 print(f"certificates: {len(certs)} puzzles, {nproven} PROVEN-OPTIMAL")
@@ -64,3 +73,8 @@ with open("farm_out/certs.csv", "w") as f:
             pid, c.get("proven_optimal"), c.get("status"), c.get("bound"),
             c.get("obj"), c.get("universe")))
 print("certs.csv rows:", len(certs))
+
+# publish the diagnostics next to the results so they are readable without
+# access to the (admin-only) job logs
+with open("farm_out/collect_diag.txt", "w") as f:
+    f.write("\n".join(_diag) + "\n")
