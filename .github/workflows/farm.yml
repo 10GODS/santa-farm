@@ -40,17 +40,26 @@ jobs:
         env:
           BUDGET: ${{ github.event.inputs.budget || '6600' }}
         run: |
+          set +e
           python farm_cpsat.py --shard ${{ matrix.shard }} --nshard 20 \
             --secs ${{ github.event.inputs.secs || '45' }} --workers 4 \
             --extra 8000 --budget ${{ env.BUDGET }} --out cpsat_wins.json \
-            > /tmp/cpsat.log 2>&1 || true
+            > /tmp/cpsat.log 2>&1
+          RC=$?
+          set -e
           # make failures visible instead of silent: always surface the tail
-          echo '--- cpsat log tail ---'
+          echo '--- cpsat log tail (rc=$RC) ---'
           tail -25 /tmp/cpsat.log
           echo '--- cpsat artifacts present ---'
           ls -la cpsat_wins*.json 2>/dev/null || echo 'NO cpsat_wins*.json (engine crashed before writing)'
           echo '--- first trace line if any ---'
           grep -a -m2 -E 'Traceback|Error' /tmp/cpsat.log || echo 'no trace'
+          # FAIL THE JOB if the engine did not produce output, so the failure
+          # cannot be masked by the downstream steps any more
+          if [ ! -f cpsat_wins_certs.json ]; then
+            echo '::error::engine produced no certificates - treating as a job failure'
+            exit 1
+          fi
       - name: merge cpsat wins into artifact
         run: |
           python - <<'PY'
@@ -72,9 +81,10 @@ jobs:
           PY
       - name: stage output
         run: |
+          set -x
           mkdir -p art
           cp wins.json art/ 2>/dev/null || echo '{}' > art/wins.json
-          cp out_*.txt art/ 2>/dev/null || true
+          cp out_*.txt art/ 2>/dev/null || echo 'no out_*.txt'
           cp cpsat_wins_certs.json art/ 2>/dev/null || echo '{}' > art/certs.json
           ls -la cpsat_wins*.json art/ | head -8
       - uses: actions/upload-artifact@v4
