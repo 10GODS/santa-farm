@@ -40,8 +40,15 @@ json.dump(wins, open("farm_out/wins.json", "w"), indent=1)
 print("total winning puzzles:", len(wins))
 
 # merge per-puzzle optimality certificates from our CP-SAT engine
+# NOTE: the engine writes cpsat_wins_certs.json and the staging step copies the
+# file under its ORIGINAL name, so the artifact contains "cpsat_wins_certs.json",
+# not "certs.json". Looking only for certs.json silently produced header-only
+# farm_out/certs.csv for every run until the diagnostics caught it.
 certs = {}
-found = _all_files("all-wins/certs.json")
+found = []
+for _name in ("certs.json", "cpsat_wins_certs.json"):
+    found += _all_files("all-wins/" + _name)
+found = sorted(set(found))
 _say("certs candidates: %s" % found)
 for f in found:
     try:

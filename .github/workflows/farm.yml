@@ -85,7 +85,7 @@ jobs:
           mkdir -p art/wins-${{ matrix.shard }}
           cp wins.json art/wins-${{ matrix.shard }}/ 2>/dev/null || echo '{}' > art/wins-${{ matrix.shard }}/wins.json
           cp out_*.txt art/wins-${{ matrix.shard }}/ 2>/dev/null || echo 'no out_*.txt'
-          cp cpsat_wins_certs.json art/wins-${{ matrix.shard }}/ 2>/dev/null || echo '{}' > art/wins-${{ matrix.shard }}/certs.json
+          cp cpsat_wins_certs.json art/wins-${{ matrix.shard }}/certs.json 2>/dev/null || echo '{}' > art/wins-${{ matrix.shard }}/certs.json
           ls -la cpsat_wins*.json art/wins-${{ matrix.shard }}/ | head -8
       - uses: actions/upload-artifact@v4
         with:
