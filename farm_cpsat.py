@@ -400,6 +400,78 @@ Returns a recipe list of (op, a, b, v).
         vset.add(y)
         n_new += 1
 
+    # ---- COST-3 SHARED INTERMEDIATES (our own new family) -------------------
+    # Everything above can only build a shared value y with instructions
+    # <= 2 (prod1 / prod2), so the "proven optimal" certificates we obtained
+    # do NOT cover a shared value that costs THREE instructions:
+    #
+    #     y = x1 + e1 + e      x1 in level1 (one step from V0), e1,e in V0
+    #
+    # Serving two targets with it costs 3 (build y) + 2 (close t1, t2) = 5,
+    # which can beat the incumbent's per-target chains (amortised ~4.7 each
+    # but with 72% ancestor sharing the pair usually costs more than 5).
+    #
+    # Implementation: for every pair of targets sharing a difference
+    # (y = t - d for both), look for x1 in the one-step closure with
+    # y - x1 expressible as a sum of two V0 partners.
+    if made1c and budget > 0:
+        v0pos = sorted(v for v in V0 if v > 0)
+        v0set = set(v0pos)
+        pair_sums = set()
+        for i, e1 in enumerate(v0pos):
+            for e2 in v0pos[i:]:
+                s = e1 + e2
+                if s <= L:
+                    pair_sums.add(s)
+        made1 = list(made1c.items())
+        for diff, lst in by_diff.items():
+            if budget <= 0:
+                break
+            if len(lst) < 2:
+                continue
+            y = lst[0][0] - lst[0][1]
+            if y <= 0 or y > L or y in vset or y in tgt_set:
+                continue
+            ts = {}
+            for (t1_, d1_) in lst:
+                for (t2_, d2_) in lst:
+                    if t1_ == t2_:
+                        continue
+                    if t1_ - d1_ != y or t2_ - d2_ != y:
+                        continue
+                    ts[t1_] = d1_
+                    ts[t2_] = d2_
+                    break
+            if len(ts) < 2:
+                continue
+            found = None
+            for x1, (xop, xa, xb) in made1:
+                s = y - x1
+                if s <= 0 or s not in pair_sums:
+                    continue
+                for e1 in v0pos:
+                    if (s - e1) in v0set:
+                        found = (x1, (xop, xa, xb), e1, s - e1)
+                        break
+                if found:
+                    break
+            if not found:
+                continue
+            x1, (xop, xa, xb), e1, e = found
+            z = x1 + e1
+            if z in vset or z > L:
+                continue          # already reachable in <= 2 steps: covered above
+            rec.append((xop, xa, xb, x1))
+            rec.append(("+", x1, e1, z))
+            rec.append(("+", z, e, y))
+            vset.add(x1)
+            vset.add(z)
+            vset.add(y)
+            for t1_, d1_ in ts.items():
+                rec.append(("+", y, d1_, t1_))
+            n_new += 1
+            budget -= 1
+
     # ---- single-target backward routes --------------------------------------
     # t = y op d, with y produced in one step from known values.
     # These are the depth-2 candidates that do not have a second consumer;
