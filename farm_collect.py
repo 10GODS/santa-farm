@@ -21,20 +21,27 @@ for _root, _dirs, _files in os.walk("."):
         continue
     _say("DIR %s files: %s" % (_root, sorted(_files)[:20]))
 
+# NOTE: actions/upload-artifact@v4 uploads the CONTENTS of the named path
+# (not the folder itself), and download-artifact with merge-multiple:true
+# flattens them into the target directory. So each shard's file lands as
+# all-wins/<file>, not all-wins/<shard>/<file> - hence we flatten:
+def _all_files(pattern):
+    return sorted(glob.glob(pattern)) + sorted(glob.glob(pattern.replace("all-wins/", "all-wins/*/")))
+
+
 wins = {}
-for d in sorted(glob.glob("all-wins*")):
-    p = os.path.join(d, "wins.json")
-    if os.path.exists(p):
-        try:
-            wins.update(json.load(open(p)))
-        except Exception:
-            pass
+for p in _all_files("all-wins/wins.json"):
+    try:
+        wins.update(json.load(open(p)))
+        _say("wins file %s -> %d entries" % (p, len(wins)))
+    except Exception as e:
+        _say("wins file %s FAILED: %s %s" % (p, type(e).__name__, str(e)[:100]))
 json.dump(wins, open("farm_out/wins.json", "w"), indent=1)
 print("total winning puzzles:", len(wins))
 
 # merge per-puzzle optimality certificates from our CP-SAT engine
 certs = {}
-found = sorted(glob.glob("all-wins*/certs.json") + glob.glob("all-wins*/*/certs.json"))
+found = _all_files("all-wins/certs.json")
 _say("certs candidates: %s" % found)
 for f in found:
     try:
@@ -49,7 +56,7 @@ print(f"certificates: {len(certs)} puzzles, {nproven} PROVEN-OPTIMAL")
 
 # merge R-line candidate files from all shards
 with open("farm_out/cand_R.txt", "w") as out:
-    for f in glob.glob("all-wins*/out_*.txt") + glob.glob("all-wins*/*/out_*.txt"):
+    for f in _all_files("all-wins/out_*.txt"):
         try:
             out.write(open(f).read())
         except Exception:
