@@ -82,11 +82,11 @@ jobs:
       - name: stage output
         run: |
           set -x
-          mkdir -p art
-          cp wins.json art/ 2>/dev/null || echo '{}' > art/wins.json
-          cp out_*.txt art/ 2>/dev/null || echo 'no out_*.txt'
-          cp cpsat_wins_certs.json art/ 2>/dev/null || echo '{}' > art/certs.json
-          ls -la cpsat_wins*.json art/ | head -8
+          mkdir -p art/wins-${{ matrix.shard }}
+          cp wins.json art/wins-${{ matrix.shard }}/ 2>/dev/null || echo '{}' > art/wins-${{ matrix.shard }}/wins.json
+          cp out_*.txt art/wins-${{ matrix.shard }}/ 2>/dev/null || echo 'no out_*.txt'
+          cp cpsat_wins_certs.json art/wins-${{ matrix.shard }}/ 2>/dev/null || echo '{}' > art/wins-${{ matrix.shard }}/certs.json
+          ls -la cpsat_wins*.json art/wins-${{ matrix.shard }}/ | head -8
       - uses: actions/upload-artifact@v4
         with:
           name: wins-${{ matrix.shard }}
@@ -107,7 +107,6 @@ jobs:
         with:
           pattern: wins-*
           path: all-wins
-          merge-multiple: true
       - name: merge wins
         run: python farm_collect.py
       - name: publish to farm-results branch
