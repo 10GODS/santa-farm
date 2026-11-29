@@ -118,25 +118,48 @@ Returns a recipe list of (op, a, b, v).
         return None
 
     def prod2(v):
-        """two-step derivation: v = x op e, x produced in one step from known."""
+        """two-step derivation: v = x op e, x produced in one step from known.
+
+        Implemented as an inversion over `made1c` (one-step derivable values)
+        rather than a nested loop: for each x we know the e that would reach
+        v, and e is then looked up in the frontier, not iterated.
+        """
         if v in vset:
             return None
         for x in made1c:
-            for e in V0:
-                if e <= 0:
-                    continue
-                if x + e == v:
-                    return ("+", x, e)
-                if x - e == v and x > e:
-                    return ("-", x, e)
-                if x * e == v and v <= L:
-                    return ("*", x, e)
-                if e and x % e == 0 and x // e == v:
-                    return ("/", x, e)
+            if x % 2 and v % 2 == 0:
+                pass
+            e_add = v - x
+            if e_add in vset:
+                return ("+", x, e_add)
+            e_sub = x - v
+            if e_sub in vset and e_sub > 0:
+                return ("-", x, e_sub)
+            if x and v % x == 0:
+                e_mul = v // x
+                if e_mul in vset and e_mul > 0 and e_mul != x:
+                    return ("*", x, e_mul)
+            if v and x % v == 0:
+                e_div = x // v
+                if e_div in vset:
+                    return ("/", x, e_div)
+            if v and v <= L:
+                e = v
+                if e in vset and x + e == 2 * x:
+                    pass
+        # direct two-step via the target-anchored hints computed below
         return None
 
+    # cache: prod_any is called per candidate y; memoise both successes and
+    # genuine failures so we never scan twice for the same value.
+    _pa_cache = {}
+
     def prod_any(v):
-        return prod1(v) or prod2(v)
+        if v in _pa_cache:
+            return _pa_cache[v]
+        r = prod1(v) or prod2(v)
+        _pa_cache[v] = r
+        return r
 
     tgt = [t for t in puzzle["tg"] if t not in svset]
     tgt_set = set(tgt)
