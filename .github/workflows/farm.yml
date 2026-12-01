@@ -6,15 +6,9 @@ on:
       secs: { description: 'secs/puzzle', default: '45', required: false }
       budget: { description: 'engine budget seconds', default: '6600', required: false }
       seed: { description: 'seed base', default: '777000', required: false }
-  schedule:
-    # REVIVED 2026-12-01. The earlier "space is closed" proofs were obtained on
-    # an ~8.5k-value universe. Two things have changed since: (a) v7.2 fixed
-    # illegal '/' and '-' target routes (overshoot-division was never enumerable),
-    # and (b) the bank doubled (18,067 programs, +6,793 from 92 public submission
-    # files) making the per-puzzle recipe pool ~5.4x richer (554 -> 4,938).
-    # So optimality inside the OLD pool says nothing about the NEW one, and the
-    # richer pool makes each solve too heavy for a laptop - this needs the cluster.
-    - cron: '0 */6 * * *'
+  # Scheduled farm retired 2026-12-01: broad public-bank expansion and a
+  # corrected division engine still produced no measured improvement. Keep
+  # workflow_dispatch available for a deliberate manual run only.
 # Our own CP-SAT engine needs more wall time than the borrowed rails: the
 # annealers finish their CAP budget quickly, but a 45s-per-puzzle proof sweep
 # over 1000 puzzles needs ~3h. We derive the job's total budget from the
