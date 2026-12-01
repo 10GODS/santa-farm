@@ -6,8 +6,12 @@ on:
       secs: { description: 'secs/puzzle', default: '45', required: false }
       budget: { description: 'engine budget seconds', default: '6600', required: false }
       seed: { description: 'seed base', default: '777000', required: false }
-  schedule:
-    - cron: '0 */6 * * *'
+  # RETIRED 2026-12-01: schedule trigger removed. 66 runs produced 0 winning
+  # programs and the optimality-certificate map never published, despite the
+  # engine proving OPTIMAL == incumbent locally on every puzzle we tested.
+  # The proof work is done (it established the space is closed); all remaining
+  # compute is absorbed from the public frontier instead.
+  # To revive: re-add a `schedule:` block or dispatch manually.
 # Our own CP-SAT engine needs more wall time than the borrowed rails: the
 # annealers finish their CAP budget quickly, but a 45s-per-puzzle proof sweep
 # over 1000 puzzles needs ~3h. We derive the job's total budget from the
