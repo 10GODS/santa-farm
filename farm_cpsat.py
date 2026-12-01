@@ -645,7 +645,7 @@ def solve(pid, puzzle, spec, secs, extra_cap, workers, hint=None):
             return None, None
     m = cp_model.CpModel()
     values = sorted(by_value)
-    if len(values) > 40000:
+    if len(values) > 150000:  # v7.3: was 40000, silently dropped big-pool puzzles
         return None, None
     x = {v: m.NewBoolVar(f"x{i}") for i, v in enumerate(values)}
     for t in need:
