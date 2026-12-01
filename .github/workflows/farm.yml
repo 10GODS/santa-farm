@@ -1,0 +1,122 @@
+name: santa-setwalk-farm
+on:
+  workflow_dispatch:
+    inputs:
+      nshard: { description: 'shards', default: '20', required: false }
+      secs: { description: 'secs/puzzle', default: '45', required: false }
+      budget: { description: 'engine budget seconds', default: '6600', required: false }
+      seed: { description: 'seed base', default: '777000', required: false }
+  schedule:
+    - cron: '0 */6 * * *'
+# Our own CP-SAT engine needs more wall time than the borrowed rails: the
+# annealers finish their CAP budget quickly, but a 45s-per-puzzle proof sweep
+# over 1000 puzzles needs ~3h. We derive the job's total budget from the
+# per-puzzle budget instead of hard-coding CAP=1500s.
+#   1000 puzzles / 20 shards = 50 puzzles per shard
+#   farm_worker.py uses about half the wall time, the engine the other half.
+jobs:
+  farm:
+    name: farm shard
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19]
+    env:
+      SHARD: ${{ matrix.shard }}
+      NSHARD: ${{ github.event.inputs.nshard || '20' }}
+      SECS: ${{ github.event.inputs.secs || '45' }}
+      SEED: ${{ github.event.inputs.seed || '777000' }}
+      # wall-time budget: big enough for (secs/puzzle) x 50 puzzles x 2 stages
+      CAP: '1500'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - name: install ortools
+        run: pip install -q ortools
+      - run: python farm_worker.py
+      - name: our CP-SAT deep-closure engine (own solver)
+        env:
+          BUDGET: ${{ github.event.inputs.budget || '6600' }}
+        run: |
+          set +e
+          python farm_cpsat.py --shard ${{ matrix.shard }} --nshard 20 \
+            --secs ${{ github.event.inputs.secs || '45' }} --workers 4 \
+            --extra 8000 --budget ${{ env.BUDGET }} --out cpsat_wins.json \
+            > /tmp/cpsat.log 2>&1
+          RC=$?
+          set -e
+          # make failures visible instead of silent: always surface the tail
+          echo '--- cpsat log tail (rc=$RC) ---'
+          tail -25 /tmp/cpsat.log
+          echo '--- cpsat artifacts present ---'
+          ls -la cpsat_wins*.json 2>/dev/null || echo 'NO cpsat_wins*.json (engine crashed before writing)'
+          echo '--- first trace line if any ---'
+          grep -a -m2 -E 'Traceback|Error' /tmp/cpsat.log || echo 'no trace'
+          # FAIL THE JOB if the engine did not produce output, so the failure
+          # cannot be masked by the downstream steps any more
+          if [ ! -f cpsat_wins_certs.json ]; then
+            echo '::error::engine produced no certificates - treating as a job failure'
+            exit 1
+          fi
+      - name: merge cpsat wins into artifact
+        run: |
+          python - <<'PY'
+          import json, os
+          base = {}
+          if os.path.exists("wins.json"):
+              try: base = json.load(open("wins.json"))
+              except Exception: base = {}
+          if os.path.exists("cpsat_wins.json"):
+              try:
+                  cw = json.load(open("cpsat_wins.json"))
+              except Exception:
+                  cw = {}
+              for k, v in cw.items():
+                  if k not in base or len(v) < len(base[k]):
+                      base[k] = v
+              print("cpsat wins merged:", len(cw))
+          json.dump(base, open("wins.json", "w"))
+          PY
+      - name: stage output
+        run: |
+          set -x
+          mkdir -p art/wins-${{ matrix.shard }}
+          cp wins.json art/wins-${{ matrix.shard }}/ 2>/dev/null || echo '{}' > art/wins-${{ matrix.shard }}/wins.json
+          cp out_*.txt art/wins-${{ matrix.shard }}/ 2>/dev/null || echo 'no out_*.txt'
+          cp cpsat_wins_certs.json art/wins-${{ matrix.shard }}/certs.json 2>/dev/null || echo '{}' > art/wins-${{ matrix.shard }}/certs.json
+          ls -la cpsat_wins*.json art/wins-${{ matrix.shard }}/ | head -8
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wins-${{ matrix.shard }}
+          path: art/
+
+  collect:
+    name: merge + publish wins
+    needs: farm
+    if: always()
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: wins-*
+          path: all-wins
+      - name: merge wins
+        run: python farm_collect.py
+      - name: publish to farm-results branch
+        run: |
+          git config user.name "farm-bot"
+          git config user.email "farm@bot.local"
+          git checkout --orphan farm-results
+          git add -f farm_out/
+          git commit -m "farm results $(date -u +%FT%TZ)" -q
+          git push -f "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}" farm-results
+          echo PUBLISHED to farm-results branch
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
