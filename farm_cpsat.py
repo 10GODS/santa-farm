@@ -311,12 +311,19 @@ Returns a recipe list of (op, a, b, v).
             opts = []
             if t > d and (t - d) in vset:
                 opts.append(("+", t - d, d))
-            if d > t and (d - t) in vset:
-                opts.append(("-", d - t, d))
+            # FIX: the old ("-", d - t, d) replayed as (d-t)-d = -t, i.e. it was
+            # never a legal instruction (rules require a > b and a-b == t).
+            # The valid overshoot-subtraction is (t + d) - d.
+            if t + d <= L and (t + d) in vset:
+                opts.append(("-", t + d, d))
             if t % d == 0 and (t // d) in vset:
                 opts.append(("*", t // d, d))
-            if d % t == 0 and (d // t) in vset:
-                opts.append(("/", d // t, d))
+            # FIX: the old ("/", d // t, d) replayed as (d//t)//d == 0, so the
+            # overshoot-DIVISION route (t = d / (d//t)) was never enumerable.
+            # That is precisely the division/overflow family the public frontier
+            # just monetised for ~1,300 points.
+            if d % t == 0 and d > t and (d // t) in vset:
+                opts.append(("/", d, d // t))
             for op, y, dd in opts:
                 rec.append((op, y, dd, t))
                 break
@@ -485,14 +492,16 @@ Returns a recipe list of (op, a, b, v).
             opts = []
             if t > d:
                 opts.append(("+", t - d, d))
-            if d > t:
-                opts.append(("-", d - t, d))
             if t % d == 0:
                 opts.append(("*", t // d, d))
-            if d % t == 0:
-                opts.append(("/", d // t, d))
+            # overshoot-subtraction: build y = t + d, then y - d
             if t + d <= L:
                 opts.append(("-", t + d, d))
+            # FIX (was "/", d // t, d -> replayed as 0): overshoot-DIVISION:
+            # build y = t * d, then y / d == t. This is the division/overflow
+            # family the public frontier just used for a ~1,300 point jump.
+            if t * d <= L:
+                opts.append(("/", t * d, d))
             hit = None
             for op, y, dd in opts:
                 if 0 < y <= L and y not in vset and y not in tgt_set:
@@ -500,6 +509,31 @@ Returns a recipe list of (op, a, b, v).
                     if pr:
                         hit = (op, y, dd, pr)
                         break
+            # variants where the FRESH value is the second operand:
+            #   t = d - (d - t)   and   t = d / (d // t)   (d known)
+            hit2 = None
+            opts2 = []
+            if d > t:
+                opts2.append(("-", d, d - t))
+            if d % t == 0 and d > t:
+                opts2.append(("/", d, d // t))
+            for op, known, y in opts2:
+                if 0 < y <= L and y not in vset and y not in tgt_set:
+                    pr = prod1(y)
+                    if pr:
+                        hit2 = (op, known, y, pr)
+                        break
+            if hit2:
+                op, known, y, pr = hit2
+                pop, pa, pb = pr
+                add_derivation(pa)
+                add_derivation(pb)
+                rec.append((pop, pa, pb, y))
+                rec.append((op, known, y, t))
+                vset.add(y)
+                n_new += 1
+                budget -= 1
+                break
             if hit:
                 op, y, dd, pr = hit
                 pop, pa, pb = pr
